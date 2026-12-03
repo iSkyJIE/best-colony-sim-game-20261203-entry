@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hearthwick — a colony sim</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #241f18; font-family: "Segoe UI", system-ui, sans-serif; }
+  #app { width: 1280px; margin: 0 auto; background: #f5eeda; }
+  /* ---- top bar: title, resources, day and season, time controls ---- */
+  #hud { height: 56px; display: flex; align-items: center; gap: 8px; padding: 0 10px;
+    background: #3a2f24; color: #f5eeda; }
+  #hud h1 { font-size: 19px; margin: 0 4px 0 0; letter-spacing: 1px; color: #f2c14e; white-space: nowrap; }
+  #hud h1 small { display: block; font-size: 9px; color: #cbb98f; letter-spacing: 2px; }
+  .res { background: #4a3b28; border: 1px solid #6b5636; border-radius: 6px; padding: 5px 7px;
+    font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .res.low { background: #7a2e22; border-color: #d94f4f; }
+  #day-readout { font-size: 14px; font-weight: 700; color: #ffe9a8; white-space: nowrap; }
+  #clock-readout { font-size: 12px; color: #d8c9a3; white-space: nowrap; }
+  .spacer { flex: 1; }
+  .hud-btn { background: #5a4a32; color: #f5eeda; border: 1px solid #8a744e; border-radius: 6px;
+    padding: 6px 8px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+  .hud-btn:hover { background: #6b5636; }
+  .hud-btn.active { background: #2e7d32; border-color: #7dc24a; }
+  /* ---- main area: map on the left, side panel on the right ---- */
+  #main { display: flex; }
+  #map-wrap { position: relative; width: 960px; }
+  #game-canvas { display: block; width: 960px; height: 576px; cursor: crosshair; background: #7fae56; }
+  #status-strip { height: 32px; display: flex; align-items: center; gap: 18px; padding: 0 12px;
+    background: #e8dcc0; color: #4a3b28; font-size: 13px; border-top: 2px solid #cbb98f; }
+  #status-strip b { color: #2e2a22; }
+  #sidebar { width: 318px; padding: 12px; background: #f5eeda; color: #2e2a22;
+    border-left: 2px solid #cbb98f; }
+  #sidebar h2 { font-size: 15px; margin: 0 0 6px; color: #5a3b1e; }
+  #objective { font-size: 13px; line-height: 1.45; background: #fff8e1; border: 1px solid #d9c27a;
+    border-radius: 6px; padding: 8px; margin: 0 0 12px; }
+  #season-note { font-size: 12px; font-style: italic; color: #6b5636; margin: 0 0 12px; }
+  #colonist-panel { background: #fff; border: 1px solid #cbb98f; border-radius: 6px; padding: 10px; margin-bottom: 12px; }
+  #colonist-name { font-size: 15px; font-weight: 700; margin: 0 0 4px; }
+  #colonist-task { font-size: 13px; color: #5a4a32; margin: 0 0 8px; }
+  .need-row { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 4px 0; }
+  .need-row span { width: 74px; }
+  .need-bar { flex: 1; height: 8px; background: #e0d5b8; border-radius: 4px; overflow: hidden; }
+  .need-bar > div { height: 100%; background: #7dc24a; }
+  .need-bar > div.low { background: #d94f4f; }
+  #job-buttons { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  .job-btn { background: #e8dcc0; border: 1px solid #b8a67a; border-radius: 5px; padding: 5px 8px;
+    font-size: 12px; cursor: pointer; }
+  .job-btn.active { background: #2e7d32; color: #fff; border-color: #2e7d32; }
+  #log-list { list-style: none; margin: 0; padding: 0; font-size: 12.5px; line-height: 1.5; }
+  #log-list li { border-bottom: 1px solid #e8dcc0; padding: 3px 0; }
+  /* ---- build menu: opens over the map ---- */
+  #build-menu { position: absolute; top: 8px; right: 8px; width: 308px; max-height: 560px;
+    overflow-y: auto; background: rgba(245, 238, 218, 0.97); border: 2px solid #8a744e;
+    border-radius: 8px; padding: 10px; display: none; box-shadow: 0 4px 18px rgba(0,0,0,0.35); }
+  #build-menu.open { display: block; }
+  #build-menu h2 { font-size: 16px; margin: 0 0 2px; color: #5a3b1e; }
+  #build-menu .sub { font-size: 12px; color: #6b5636; margin: 0 0 8px; }
+  .build-card { display: block; width: 100%; text-align: left; background: #fff; border: 1px solid #cbb98f;
+    border-radius: 6px; padding: 8px; margin-bottom: 6px; cursor: pointer; font-family: inherit; }
+  .build-card:hover { border-color: #2e7d32; }
+  .build-card.placing { border-color: #2e7d32; background: #e8f5e0; outline: 2px solid #7dc24a; }
+  .build-card.cant-afford { opacity: 0.55; }
+  .build-card-name { display: block; font-size: 14px; font-weight: 700; color: #2e2a22; }
+  .build-card-cost { display: block; font-size: 12px; font-weight: 700; color: #8a5a1e; margin: 2px 0; }
+  .build-card-desc { display: block; font-size: 12px; line-height: 1.4; color: #5a4a32; }
+  #build-hint { position: absolute; left: 8px; bottom: 40px; background: rgba(46,42,34,0.88); color: #ffe9a8;
+    font-size: 13px; padding: 7px 10px; border-radius: 6px; }
+  /* ---- toast, help, end overlay ---- */
+  #toast { position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    background: rgba(46,42,34,0.92); color: #ffe9a8; font-size: 14px; font-weight: 600;
+    padding: 8px 14px; border-radius: 6px; max-width: 640px; text-align: center; }
+  #help-panel { position: absolute; top: 60px; left: 180px; width: 560px; background: #fff8e1;
+    border: 2px solid #8a744e; border-radius: 8px; padding: 16px; font-size: 13.5px; line-height: 1.6;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.35); z-index: 5; }
+  #help-panel h2 { margin: 0 0 6px; font-size: 17px; color: #5a3b1e; }
+  #end-overlay { position: absolute; inset: 0; background: rgba(36,31,24,0.82); display: flex;
+    align-items: center; justify-content: center; z-index: 6; }
+  #end-overlay .card { background: #fff8e1; border-radius: 10px; padding: 28px 34px; text-align: center;
+    max-width: 480px; }
+  #end-overlay h2 { margin: 0 0 8px; font-size: 24px; color: #5a3b1e; }
+  #end-overlay p { font-size: 14px; line-height: 1.5; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="hud">
+    <h1>HEARTHWICK<small>A COLONY SIM</small></h1>
+    <span class="res" id="res-wood">🪵 Wood 0</span>
+    <span class="res" id="res-food">🍎 Food 0</span>
+    <span class="res" id="res-stone">🪨 Stone 0</span>
+    <span class="res" id="res-planks">🧱 Planks 0</span>
+    <span class="res" id="res-pop">👥 0/0</span>
+    <span id="day-readout">Day 1 · Spring</span>
+    <span id="clock-readout">06:00 Morning</span>
+    <span class="spacer"></span>
+    <button class="hud-btn" id="btn-build">🔨 Build (B)</button>
+    <button class="hud-btn" id="btn-pause">⏸ Pause</button>
+    <button class="hud-btn" id="btn-speed-1">1×</button>
+    <button class="hud-btn" id="btn-speed-2">2×</button>
+    <button class="hud-btn" id="btn-speed-3">3×</button>
+    <button class="hud-btn" id="btn-sound">🔊 Sound</button>
+    <button class="hud-btn" id="btn-help">?</button>
+  </header>
+  <div id="main">
+    <div id="map-wrap">
+      <canvas id="game-canvas" width="960" height="576"></canvas>
+      <div id="status-strip">
+        <span><b>Morale</b> <span id="status-morale">—</span></span>
+        <span><b>Food</b> <span id="status-food">—</span></span>
+        <span id="status-next">—</span>
+      </div>
+      <div id="toast" class="hidden"></div>
+      <div id="build-menu">
+        <h2>🔨 Build</h2>
+        <p class="sub">Pick a building, then click a grass tile on the map.</p>
+      </div>
+      <div id="build-hint" class="hidden">Click a grass tile to place it · Esc to cancel</div>
+      <div id="help-panel" class="hidden">
+        <h2>How to play Hearthwick</h2>
+        <p><b>Goal:</b> survive to Day 30 with at least 10 colonists. Newcomers arrive when there is room and food to spare.</p>
+        <p><b>Build:</b> press <b>B</b> or the Build button, pick a building, click a grass tile. Woodcutters fell trees for wood, farmers harvest farms for food, miners crack boulders for stone, carpenters saw wood into planks.</p>
+        <p><b>Colonists:</b> click one to select them, then give them a job below. They eat at 08:00 and 18:00 — an empty storehouse means hungry, unhappy settlers. A colonist whose morale hits zero walks away for good.</p>
+        <p><b>Seasons:</b> crops stall in Winter and berries vanish, so stock up in Autumn. Nights are for rest: tired colonists sleep in their cottages.</p>
+        <p><b>Keys:</b> Space pause · 1/2/3 time speed · B build menu · Esc close.</p>
+        <button class="hud-btn" id="btn-close-help">Close</button>
+      </div>
+      <div id="end-overlay" class="hidden">
+        <div class="card">
+          <h2 id="end-title"></h2>
+          <p id="end-text"></p>
+          <button class="hud-btn" onclick="location.reload()">Play again</button>
+        </div>
+      </div>
+    </div>
+    <aside id="sidebar">
+      <h2>Settlement</h2>
+      <p id="objective"></p>
+      <p id="season-note"></p>
+      <div id="colonist-panel" class="hidden">
+        <p id="colonist-name"></p>
+        <p id="colonist-task"></p>
+        <div class="need-row"><span id="colonist-hunger">Hunger</span><div class="need-bar"><div id="bar-hunger"></div></div></div>
+        <div class="need-row"><span id="colonist-energy">Energy</span><div class="need-bar"><div id="bar-energy"></div></div></div>
+        <div class="need-row"><span id="colonist-morale">Morale</span><div class="need-bar"><div id="bar-morale"></div></div></div>
+        <div id="job-buttons"></div>
+      </div>
+      <h2>Settlement log</h2>
+      <ul id="log-list"></ul>
+    </aside>
+  </div>
+</div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
